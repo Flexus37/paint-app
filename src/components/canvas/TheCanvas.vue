@@ -1,7 +1,7 @@
 <script setup lang='ts'>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useDrawingStore } from '@/stores/drawing'
 import { storeToRefs } from 'pinia'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const cursorRef = ref<HTMLDivElement | null>(null)
@@ -24,9 +24,8 @@ const updateContextSettings = () => {
 	
 	ctx.value.lineCap = 'round'
 	ctx.value.lineJoin = 'round'
-	
-	const size = activeTool.value === 'brush' ? brushSize.value : eraserSize.value
-	ctx.value.lineWidth = size
+
+	ctx.value.lineWidth = activeTool.value === 'brush' ? brushSize.value : eraserSize.value
 	
 	ctx.value.globalCompositeOperation = 'source-over'
 	
