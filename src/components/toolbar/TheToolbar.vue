@@ -1,10 +1,20 @@
 <script setup lang='ts'>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useDrawingStore } from '@/stores/drawing'
 import { storeToRefs } from 'pinia'
 
+const fileInput = ref<HTMLInputElement | null>(null)
+
 const store = useDrawingStore()
-const { activeTool, brushColor, brushSize, eraserSize, zoomLevel } = storeToRefs(store)
+const {
+	activeTool,
+	brushColor,
+	brushSize,
+	eraserSize,
+	zoomLevel,
+	canUndo,
+	canRedo
+} = storeToRefs(store)
 
 const currentSize = computed({
 	get: () => activeTool.value === 'brush' ? brushSize.value : eraserSize.value,
@@ -15,6 +25,21 @@ const currentSize = computed({
 })
 
 const zoomPercent = computed(() => Math.round(zoomLevel.value * 100))
+
+const handleFileUpload = (e: Event) => {
+	const target = e.target as HTMLInputElement;
+	const file = target.files?.[0];
+	if (!file) return;
+	
+	const reader = new FileReader();
+	reader.onload = (event) => {
+		const result = event.target?.result as string;
+		store.uploadImage(result);
+	}
+	
+	reader.readAsDataURL(file);
+	target.value = '';
+}
 </script>
 
 <template>
@@ -67,6 +92,45 @@ const zoomPercent = computed(() => Math.round(zoomLevel.value * 100))
 		</div>
 		
 		<div class="toolbar__section">
+			
+			<div class='toolbar__group'>
+				<button class="toolbar__btn" @click="store.triggerSave()">
+					Скачать
+				</button>
+				
+				<div class="toolbar__upload">
+					<button class="toolbar__btn" @click="fileInput?.click()">Загрузить</button>
+					<input
+						ref='fileInput'
+						type="file"
+						accept="image/png, image/jpeg"
+						style="display: none"
+						@change="handleFileUpload"
+					/>
+				</div>
+			</div>
+			
+			<div class="toolbar__separator"></div>
+			
+			<div class="toolbar__group">
+				<button
+					class="toolbar__btn"
+					@click="store.triggerUndo()"
+					:disabled='!canUndo'
+				>
+					↩
+				</button>
+				<button
+					class="toolbar__btn"
+					@click="store.triggerRedo()"
+					:disabled='!canRedo'
+				>
+					↪
+				</button>
+			</div>
+			
+			<div class="toolbar__separator"></div>
+			
 			<div class="toolbar__zoom">
 				<button
 					class="toolbar__btn toolbar__btn--zoom"

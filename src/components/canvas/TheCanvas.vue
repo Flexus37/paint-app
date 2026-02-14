@@ -1,22 +1,101 @@
 <script setup lang='ts'>
 import { useDrawingStore } from '@/stores/drawing'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+
+// Ограничение истории
+const MAX_HISTORY = 30;
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const cursorRef = ref<HTMLDivElement | null>(null)
 const ctx = ref<CanvasRenderingContext2D | null>(null)
 
 const isDrawing = ref<boolean>(false)
-const isHovering = ref(false)
+const isHovering = ref<boolean>(false)
+
+const historyStack = shallowRef<ImageData[]>([]);
+const redoStack = shallowRef<ImageData[]>([]);
 
 const store = useDrawingStore()
-const { activeTool, brushSize, eraserSize, brushColor, clearIndex, zoomLevel } = storeToRefs(store)
+const {
+	activeTool,
+	brushSize,
+	eraserSize,
+	brushColor,
+	zoomLevel,
+	clearIndex,
+	undoTrigger,
+	redoTrigger,
+	saveTrigger,
+	uploadedImage
+} = storeToRefs(store)
 
-// Размеры инструмента
 const currentToolSize = computed(() => {
 	return activeTool.value === 'brush' ? brushSize.value : eraserSize.value
 })
+
+const updateStoreFlags = () => {
+	store.canUndo = historyStack.value.length > 0;
+	store.canRedo = redoStack.value.length > 0;
+}
+
+const saveState = () => {
+	if (!ctx.value || !canvasRef.value) return;
+	
+	const snapshot = ctx.value.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height);
+	historyStack.value.push(snapshot);
+	
+	// Если история больше предела, то вытаскиваем старый последний элемент
+	if (historyStack.value.length > MAX_HISTORY) {
+		historyStack.value.shift();
+	}
+	
+	redoStack.value = [];
+	updateStoreFlags();
+}
+
+const undo = () => {
+	if (historyStack.value.length === 0 || !ctx.value) return
+	
+	const snapshot = ctx.value.getImageData(0, 0, canvasRef.value!.width, canvasRef.value!.height);
+	redoStack.value.push(snapshot);
+	
+	const prevState = historyStack.value.pop();
+	
+	if (prevState) {
+		ctx.value.putImageData(prevState, 0, 0);
+	}
+	
+	updateStoreFlags();
+}
+
+const redo = () => {
+	if (redoStack.value.length === 0 || !ctx.value) return
+	
+	const snapshot = ctx.value.getImageData(0, 0, canvasRef.value!.width, canvasRef.value!.height);
+	historyStack.value.push(snapshot);
+	
+	const nextState = redoStack.value.pop();
+	
+	if (nextState) {
+		ctx.value.putImageData(nextState, 0, 0);
+	}
+	
+	updateStoreFlags();
+}
+
+const handleKeyDown = (e: KeyboardEvent) => {
+	if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+		e.preventDefault();
+		
+		if (e.shiftKey) {
+			redo();
+		}
+		else {
+			undo();
+		}
+	}
+}
 
 // Настройка контекста рисования
 const updateContextSettings = () => {
@@ -36,7 +115,6 @@ const updateContextSettings = () => {
 	}
 }
 
-// Очистка
 const clearCanvas = () => {
 	const canvas = canvasRef.value
 	if (!canvas || !ctx.value) return
@@ -55,32 +133,6 @@ const clearCanvas = () => {
 const handleGlobalMouseUp = () => {
 	if (isDrawing.value) stopDrawing()
 }
-
-onMounted(() => {
-	const canvas = canvasRef.value
-	if (!canvas) return
-	
-	canvas.width = 800
-	canvas.height = 600
-	
-	ctx.value = canvas.getContext('2d', { alpha: false })
-	if (ctx.value) clearCanvas()
-	
-	window.addEventListener('mouseup', handleGlobalMouseUp)
-})
-
-onUnmounted(() => {
-	window.removeEventListener('mouseup', handleGlobalMouseUp)
-})
-
-watch(() => store.clearIndex, clearCanvas)
-
-watch([activeTool, brushSize, eraserSize, brushColor], () => {
-	if (ctx.value) {
-		ctx.value.beginPath()
-		updateContextSettings()
-	}
-})
 
 // Получение координат с учетом масштабирования CSS
 const getCoords = (e: MouseEvent) => {
@@ -113,6 +165,8 @@ const handleMouseMove = (e: MouseEvent) => {
 const startDrawing = (e: MouseEvent) => {
 	if (e.button !== 0 || !ctx.value || !canvasRef.value) return
 	
+	saveState();
+	
 	isDrawing.value = true
 	updateContextSettings()
 	
@@ -130,6 +184,67 @@ const stopDrawing = () => {
 	isDrawing.value = false
 	ctx.value.beginPath()
 }
+
+const downloadCanvas = () => {
+	if (!canvasRef.value) return
+	
+	const dataUrl = canvasRef.value.toDataURL('image/png');
+	
+	const link = document.createElement('a');
+	link.href = dataUrl;
+	link.download = `drawing_${Date.now()}.png`;
+	
+	link.click();
+	link.remove();
+}
+
+onMounted(() => {
+	const canvas = canvasRef.value
+	if (!canvas) return
+	
+	canvas.width = 800
+	canvas.height = 600
+	
+	ctx.value = canvas.getContext('2d', { alpha: false })
+	if (ctx.value) clearCanvas()
+	
+	window.addEventListener('mouseup', handleGlobalMouseUp)
+	window.addEventListener('keydown', handleKeyDown)
+})
+
+onUnmounted(() => {
+	window.removeEventListener('mouseup', handleGlobalMouseUp)
+	window.removeEventListener('keydown', handleKeyDown)
+})
+
+watch(undoTrigger, () => undo())
+watch(redoTrigger, () => redo())
+watch(saveTrigger, () => downloadCanvas())
+
+watch(clearIndex, () => {
+	saveState();
+	clearCanvas();
+})
+
+watch([activeTool, brushSize, eraserSize, brushColor], () => {
+	if (ctx.value) {
+		ctx.value.beginPath()
+		updateContextSettings()
+	}
+})
+
+watch(uploadedImage, (newUrl) => {
+	if (!newUrl || !ctx.value || !canvasRef.value) return
+	
+	const img = new Image();
+	img.src = newUrl;
+	img.onload = () => {
+		saveState();
+		
+		ctx.value?.drawImage(img, 0, 0, canvasRef.value!.width, canvasRef.value!.height)
+		store.uploadImage(null)
+	}
+})
 </script>
 
 <template>

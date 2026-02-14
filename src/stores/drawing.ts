@@ -12,6 +12,22 @@ export const useDrawingStore = defineStore('drawing', () => {
 	
 	const zoomLevel = ref<number>(.9) // 1 = 100%
 	
+	const undoTrigger = ref<number>(0);
+	const redoTrigger = ref<number>(0);
+	const saveTrigger = ref<number>(0);
+	
+	const canUndo = ref<boolean>(false);
+	const canRedo = ref<boolean>(false);
+	
+	const triggerUndo = () => undoTrigger.value++;
+	const triggerRedo = () => redoTrigger.value++;
+	const triggerSave = () => saveTrigger.value++;
+	
+	const uploadedImage = ref<string | null>(null);
+	const uploadImage = (url: string | null) => {
+		uploadedImage.value = url
+	};
+	
 	const setTool = (tool: DrawingTool) => {
 		activeTool.value = tool
 	}
@@ -43,6 +59,16 @@ export const useDrawingStore = defineStore('drawing', () => {
 		triggerClear,
 		zoomIn,
 		zoomOut,
-		resetZoom
+		resetZoom,
+		undoTrigger,
+		redoTrigger,
+		saveTrigger,
+		canUndo,
+		canRedo,
+		triggerUndo,
+		triggerRedo,
+		triggerSave,
+		uploadedImage,
+		uploadImage,
 	}
 })
